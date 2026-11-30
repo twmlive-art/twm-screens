@@ -59,7 +59,7 @@
   var q = new URLSearchParams(location.search);
   var IMAGE_SECONDS   = +q.get("image") || 10;      // default time for a graphic
   var REFRESH_MINUTES = +q.get("refresh") || 5;     // re-check playlist
-  var RELOAD_HOURS    = +q.get("reload") || 6;      // full page reload to clear memory leaks
+  var RELOAD_HOURS    = +q.get("reload") || 6;      // tidy-up interval (no page reload, keeps full screen)
   var VIDEO_MAX_SECS  = 300;                        // never let one video hang the loop
   var VIDEO_START_SECS = +q.get("vstart") || 45;    // how long a video gets to show its first frame (venue Wi-Fi is slow)
   var VIDEO_STALL_SECS = 20;                        // once playing, skip if it freezes this long
@@ -423,14 +423,25 @@
   document.addEventListener("keydown", goFullscreen);
 
   setInterval(loadPlaylist, REFRESH_MINUTES * 60000);
-  // Full reload every few hours, but only if the site is reachable.
-  // (If Wi-Fi is down at reload time the TV would show an error page and never come back.)
-  function safeReload() {
-    fetch("playlist.json?t=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { if (r.ok) location.reload(); else throw 0; })
-      .catch(function () { log("offline, reload postponed"); setTimeout(safeReload, 300000); });
+  // Tidy up every few hours WITHOUT reloading the page.
+  // A real page reload knocks the TV browser out of full screen, and the browser only
+  // allows full screen again after someone presses a button. So we never leave the page:
+  // bin stray video/slide elements, drop the buffered video, start a fresh lap.
+  // Waits for a still slide (not mid-video) so nothing cuts off.
+  function softRefresh() {
+    if (current && current.tagName === "VIDEO") { setTimeout(softRefresh, 15000); return; }
+    try { dropWarm(); } catch (e) {}
+    Array.prototype.slice.call(stage.children).forEach(function (c) {
+      if (c === idle || c === current) return;
+      if (c.tagName === "VIDEO") { try { c.pause(); c.removeAttribute("src"); c.load(); } catch (e) {} }
+      if (c.parentNode) c.parentNode.removeChild(c);
+    });
+    queue = [];
+    log("soft refresh (stayed full screen)");
+    loadPlaylist();
+    setTimeout(softRefresh, RELOAD_HOURS * 3600000);
   }
-  setTimeout(safeReload, RELOAD_HOURS * 3600000);
+  setTimeout(softRefresh, RELOAD_HOURS * 3600000);
   window.addEventListener("online", loadPlaylist);
 
   keepAwake();
