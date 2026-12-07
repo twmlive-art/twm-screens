@@ -1,0 +1,4 @@
+# Recurring events where only the NEXT date goes on the screens, so a run of dates doesn't fill the loop.
+# One per line: any part of the event title, not case sensitive. Once a date has passed, the next one shows.
+# Spearhead Night, 11 dates through 2027 (AJ, 7 Dec 2026)
+spearhead
