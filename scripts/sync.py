@@ -150,6 +150,17 @@ def read_skip_list(site):
         return [ln.strip().lower() for ln in f if ln.strip() and not ln.startswith("#")]
 
 
+def read_next_only(site):
+    """site/nextonly.txt: recurring events where only the next date goes on the screens
+    (any part of the title, case-insensitive). AJ, 7 Dec 2026: Spearhead Night has 11 dates
+    on the website, show just the closest one so it doesn't fill the loop."""
+    p = os.path.join(site, "nextonly.txt")
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding="utf-8") as f:
+        return [ln.strip().lower() for ln in f if ln.strip() and not ln.startswith("#")]
+
+
 def read_floor_rules(site):
     """site/floors.txt: 'words in the title = Floor name', one per line, first match wins.
     A line starting with '* =' is the fallback for anything that doesn't match."""
@@ -268,16 +279,21 @@ def is_photo_listing(img_url):
     return bool(PHOTO_NAME_RE.match(img_url.rsplit("/", 1)[-1].split("?")[0]))
 
 
-def choose_events(events, now, skip=()):
+def choose_events(events, now, skip=(), next_only=()):
     """Current, soonest first, within the look-ahead window, de-duplicated by poster, capped."""
     today = now.date()
     horizon = (today + dt.timedelta(days=LOOKAHEAD_DAYS)).isoformat()
-    seen, out = set(), []
+    seen, out, shown_series = set(), [], set()
     for e in sorted(events, key=lambda e: (e["start"], e["title"].lower())):
         if not still_current(e["end"], now) or e["start"] > horizon:
             continue
         if any(s in e["title"].lower() for s in skip):
             continue                # listed in site/skip.txt
+        series = next((n for n in next_only if n in e["title"].lower()), None)
+        if series:
+            if series in shown_series:
+                continue            # site/nextonly.txt: a later date of a series already showing
+            shown_series.add(series)
         if SKIP_PHOTO_POSTERS and is_photo_listing(e["img"]):
             continue                # photo upload, not a designed graphic
         if e["img"] in seen:        # same poster used for a run of dates: show once, keep latest date
@@ -537,12 +553,14 @@ def main():
     # 1. Website
     source_ok = True
     try:
-        page = fetch(SITE_URL)
+        # Cache-buster: the website's page cache served a stale calendar without new events (7 Dec 2026)
+        page = fetch(SITE_URL + ("&" if "?" in SITE_URL else "?") + "screens=" + now.strftime("%Y%m%d%H%M"))
         events, probs = parse_calendar(page)
         problems += probs
         skip = read_skip_list(site)
+        next_only = read_next_only(site)
         floor_rules, floor_default = read_floor_rules(site)
-        for e in choose_events(events, now, skip):
+        for e in choose_events(events, now, skip, next_only):
             ext = os.path.splitext(e["img"].split("?")[0])[1].lower() or ".jpg"
             if ext not in IMAGE_EXT:
                 problems.append((e["title"], f"Poster is {ext}, not an image we can show."))
